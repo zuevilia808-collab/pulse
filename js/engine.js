@@ -296,6 +296,8 @@ export class Engine {
     if (!this.playing) { set(this.bF1.frequency, b.cutoff); set(this.bF2.frequency, b.cutoff * 1.3); }
     set(this.out.gain, dbToGain(st.master.vol));
     set(this.tilt.gain, st.master.tilt || 0, 0.3);
+    // Насколько «дожимать» в лимитер: меньше 1 — живее и динамичнее (тёмный минимал), 1 — клубная плотность
+    set(this.makeup.gain, 1.7 * (st.master.push ?? 1), 0.3);
     set(this.lp.frequency, st.master.cut, 0.25);
     set(this.rumbleOut.gain, st.master.rumble * 1.6);
     set(this.revOut.gain, st.master.reverb);

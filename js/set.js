@@ -2,7 +2,7 @@
 // и сводятся, как у живого диджея: следующий трек входит в долю и в темпе, без низа, на сильной доле низ
 // «перекидывается» (басовый своп), прошлый трек уходит, а темп плавно сползает к темпу нового.
 // Звук каждого трека рендерится отдельно, сводит всё FFmpeg на компьютере (server.js → /api/set-mix).
-import { GENRES, emptyState, genreState } from './music.js?v=5';
+import { GENRES, emptyState, genreState, soundParams } from './music.js?v=5';
 import { compose, songBars, barData, withSeed, PART } from './arrange.js?v=5';
 import { renderSong } from './engine.js?v=5';
 import { voxFetch, voxIdsOf } from './vox.js?v=5';
@@ -13,6 +13,10 @@ export const MOODS = {
   house: { name: 'Хаус-вечеринка', path: [['house', 'detroit'], ['house', 'detroit', 'acid'], ['house', 'acid', 'peak'], ['house', 'melodic']], bpm: [122, 124, 127, 124] },
   dark: { name: 'Тёмный андеграунд', path: [['dub', 'hypnotic', 'minimal'], ['hypnotic', 'peak', 'industrial'], ['industrial', 'hard', 'acid'], ['hypnotic', 'dub']], bpm: [126, 132, 140, 130] },
   melodic: { name: 'Мелодичный рассвет', path: [['melodic', 'dub'], ['melodic', 'detroit', 'peak'], ['melodic', 'peak', 'acid'], ['melodic', 'hypnotic']], bpm: [122, 125, 128, 124] },
+  // Тёмный минимал и мелодик (как сеты VOIDHEx): 124–127, глубокая длинная бочка без перегруза,
+  // приглушённый верх (по замерам на 5–7 дБ тише нашего техно), длинные треки, голос редко
+  deep: { name: 'Тёмный минимал', path: [['minimal', 'dub'], ['minimal', 'melodic', 'hypnotic'], ['melodic', 'hypnotic', 'minimal'], ['melodic', 'dub']], bpm: [124, 126, 127, 125],
+    tilt: -3, push: 0.5, rumble: 0.1, len: 6.5, vox: 0.2, kick: { sound: 'kdeep', tune: 44, decay: 0.4, drive: 0.18, click: 0.12 } },
   peak: { name: 'Пик-тайм без остановки', path: [['peak', 'detroit'], ['peak', 'acid', 'hypnotic'], ['hard', 'industrial', 'peak'], ['peak', 'acid']], bpm: [130, 134, 140, 134] },
 };
 
@@ -48,7 +52,14 @@ export function makeTrack(x, mood = 'night', prev = null) {
   const seed = 1 + Math.floor(rnd() * 99999);
   const state = genreState(emptyState(), genre);
   state.bpm = bpm;
-  state.song = compose(state, TRACK_MIN, genre, seed, true);
+  state.song = compose(state, M.len || TRACK_MIN, genre, seed, true);
+  // Звук настроения — после сочинения (оно само подбирает звуки)
+  if (M.kick) { const k = state.tracks.kick, { sound, ...p } = M.kick; if (sound) { k.sound = sound; k.p = soundParams('kick', sound, k.p); } Object.assign(k.p, p); }
+  if (M.tilt != null) state.master.tilt = M.tilt;
+  if (M.push != null) state.master.push = M.push;
+  if (M.rumble != null) state.master.rumble = Math.min(state.master.rumble, M.rumble);
+  // Голос в настроении — реже обычного: в остальных треках убираем
+  if (M.vox != null && rnd() >= M.vox) { state.song.vox = null; for (const s of state.song.sections) delete s.vox; }
   state.mode = 'song';
   const bars = songBars(state.song), from = prev ? prev.bpm : bpm, xin = prev ? prev.xout : 0;
   const bpmAt = b => (b < xin ? from : b < xin + 16 ? from + ((bpm - from) * (b - xin + 1)) / 16 : bpm);
@@ -61,10 +72,10 @@ export function makeTrack(x, mood = 'night', prev = null) {
 
 // План сета: какие треки, в каком темпе, где начинается каждый и как сводится с предыдущим.
 export function planSet({ minutes = 60, mood = 'night', seed = 1 + Math.floor(Math.random() * 99999) } = {}) {
-  const M = MOODS[mood] || MOODS.night; // eslint-disable-line no-unused-vars
+  const M = MOODS[mood] || MOODS.night;
   return withSeed(seed, () => {
     // Сколько треков: каждый ~5,5 мин, но с соседом звучит вместе ~0,6 мин — считаем с запасом, лишнее отрежем ниже
-    const n = Math.max(2, Math.ceil(minutes / (TRACK_MIN - 0.7)));
+    const n = Math.max(2, Math.ceil(minutes / ((M.len || TRACK_MIN) - 0.7)));
     const tracks = [];
     let start = 0;
     for (let i = 0; i < n; i++) {
